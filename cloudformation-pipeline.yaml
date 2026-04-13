@@ -10,10 +10,10 @@ Parameters:
     Type: String
     Default: "maanasnandu/wildlife_lambda_pipeline_Apr13"
     Description: Your GitHub repository (e.g., your-username/your-repo)
-    GitHubBranch:
-      Type: String
-      Default: "main"
-      Description: The branch to trigger the pipeline
+  GitHubBranch:
+    Type: String
+    Default: "main"
+    Description: The branch to trigger the pipeline
 
 Resources:
   # 1. Bucket to hold the zipped code between stages
