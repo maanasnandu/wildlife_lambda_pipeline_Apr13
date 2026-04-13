@@ -14,7 +14,7 @@ def lambda_handler(event, context):
         file_key = urllib.parse.unquote_plus(record['s3']['object']['key'], encoding='utf-8')
 
         print(f"📸 Activity detected! File: {file_key} uploaded to {bucket_name}")
-
+        print('new update test')
         # Make it lowercase for easy checking
         file_extension = file_key.lower()
 
