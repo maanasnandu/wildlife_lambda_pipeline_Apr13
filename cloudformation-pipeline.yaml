@@ -1,0 +1,134 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: CI/CD Pipeline for Serverless Image Processor
+
+Parameters:
+  GitHubConnectionArn:
+    Type: String
+    Default: "arn:aws:codeconnections:us-east-1:335667362061:connection/c1fb26b0-aa26-4798-91ca-8b09a0853b0a"
+    Description: The ARN of your AWS CodeStar Connection to GitHub
+  GitHubRepo:
+    Type: String
+    Default: "maanasnandu/wildlife_lambda_pipeline_Apr13"
+    Description: Your GitHub repository (e.g., your-username/your-repo)
+    GitHubBranch:
+      Type: String
+      Default: "main"
+      Description: The branch to trigger the pipeline
+
+Resources:
+  # 1. Bucket to hold the zipped code between stages
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+
+  # 2. CodeBuild Project
+  AppBuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: ImageProcessorBuild
+      ServiceRole: !GetAtt BuildRole.Arn
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
+        EnvironmentVariables:
+          - Name: ARTIFACT_BUCKET
+            Value: !Ref ArtifactBucket
+      Source:
+        Type: CODEPIPELINE
+
+  # 3. CodePipeline Setup
+  AppPipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      RoleArn: !GetAtt PipelineRole.Arn
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucket
+      Stages:
+        # STAGE 1: SOURCE
+        - Name: Source
+          Actions:
+            - Name: GitHub_Source
+              ActionTypeId:
+                Category: Source
+                Owner: AWS
+                Provider: CodeStarSourceConnection
+                Version: '1'
+              OutputArtifacts:
+                - Name: SourceCode
+              Configuration:
+                ConnectionArn: !Ref GitHubConnectionArn
+                FullRepositoryId: !Ref GitHubRepo
+                BranchName: !Ref GitHubBranch
+                OutputArtifactFormat: CODE_ZIP
+
+        # STAGE 2: BUILD
+        - Name: Build
+          Actions:
+            - Name: Build_App
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: '1'
+              InputArtifacts:
+                - Name: SourceCode
+              OutputArtifacts:
+                - Name: BuildOutput
+              Configuration:
+                ProjectName: !Ref AppBuildProject
+
+        # STAGE 3: DEPLOY (Using AWS Serverless Application Model)
+        - Name: Deploy
+          Actions:
+            - Name: CreateChangeSet
+              ActionTypeId:
+                Category: Deploy
+                Owner: AWS
+                Provider: CloudFormation
+                Version: '1'
+              InputArtifacts:
+                - Name: BuildOutput
+              Configuration:
+                ActionMode: CHANGE_SET_REPLACE
+                StackName: ImageProcessorAppStack
+                ChangeSetName: PipelineChangeSet
+                TemplatePath: BuildOutput::packaged.yaml
+                Capabilities: CAPABILITY_NAMED_IAM,CAPABILITY_AUTO_EXPAND
+                RoleArn: !GetAtt CloudFormationDeployRole.Arn
+              RunOrder: 1
+            - Name: ExecuteChangeSet
+              ActionTypeId:
+                Category: Deploy
+                Owner: AWS
+                Provider: CloudFormation
+                Version: '1'
+              Configuration:
+                ActionMode: CHANGE_SET_EXECUTE
+                StackName: ImageProcessorAppStack
+                ChangeSetName: PipelineChangeSet
+              RunOrder: 2
+
+  # --- IAM ROLES (Kept simple for the example) ---
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{Effect: Allow, Principal: {Service: codepipeline.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/AdministratorAccess'] # Note: Scope this down in a real production environment!
+
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{Effect: Allow, Principal: {Service: codebuild.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/AdministratorAccess']
+
+  CloudFormationDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{Effect: Allow, Principal: {Service: cloudformation.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/AdministratorAccess']

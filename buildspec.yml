@@ -1,0 +1,17 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+  build:
+    commands:
+      - echo "Building the SAM application..."
+      - sam build --template template.yaml
+      - echo "Packaging for deployment..."
+      # This takes your local code, uploads it to S3, and writes the S3 URLs into a new 'packaged.yaml' file
+      - sam package --s3-bucket $ARTIFACT_BUCKET --output-template-file packaged.yaml
+
+artifacts:
+  files:
+    - packaged.yaml
